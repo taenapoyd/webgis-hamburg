@@ -3,320 +3,1036 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WebGIS - Calgary Data</title>
+    <title>WebGIS - Hamburg Universities</title>
 
-    <!-- Leaflet CSS & Google Fonts -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-search@3.0.2/dist/leaflet-search.min.css"/>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+    <link href="https://api.mapbox.com/mapbox.js/plugins/leaflet-fullscreen/v1.0.1/leaflet.fullscreen.css" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <style>
-        body, html {
-            height: 100%;
-            margin: 0;
-            padding: 0;
-            font-family: 'Inter', sans-serif;
-            background-color: #f0f2f5;
-        }
+    /* ═══════════════════════════════════════════
+       TOKENS
+    ═══════════════════════════════════════════ */
+    :root {
+        --sw:       340px;          /* sidebar width */
+        --bg:       #f1f5f9;
+        --surface:  #ffffff;
+        --surface2: #f8fafc;
+        --text:     #1e293b;
+        --muted:    #64748b;
+        --border:   #e2e8f0;
+        --hdr:      #0f1f3d;
+        --hdr-txt:  #ffffff;
+        --blue:     #3b82f6;        /* university */
+        --purple:   #7c3aed;        /* college    */
+        --shadow:   rgba(0,0,0,0.08);
+        --leg-bg:   rgba(255,255,255,0.97);
+        --radius:   8px;
+    }
+    [data-theme="dark"] {
+        --bg:       #0d1117;
+        --surface:  #161b22;
+        --surface2: #0d1117;
+        --text:     #e6edf3;
+        --muted:    #8b949e;
+        --border:   #30363d;
+        --hdr:      #010409;
+        --hdr-txt:  #e6edf3;
+        --blue:     #58a6ff;
+        --purple:   #bc8cff;
+        --shadow:   rgba(0,0,0,0.5);
+        --leg-bg:   rgba(22,27,34,0.97);
+    }
 
-        #map {
-            height: 100%;
-            width: 100%;
-            background: #fff; 
-        }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+        height: 100%; font-family: 'Inter', sans-serif;
+        background: var(--bg); color: var(--text); overflow: hidden;
+    }
 
-        /* Modernize Leaflet Popup */
-        .leaflet-popup-content-wrapper {
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-            border: none;
-        }
-        .leaflet-popup-content {
-            margin: 14px;
-        }
+    /* ── LOADER ── */
+    #loader {
+        position: fixed; inset: 0; z-index: 9999;
+        background: var(--surface);
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 12px;
+        transition: opacity .4s;
+    }
+    .spin {
+        width: 42px; height: 42px; border-radius: 50%;
+        border: 4px solid var(--border); border-top-color: var(--blue);
+        animation: spin .9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loader h2 { font-size: 15px; font-weight: 600; color: var(--text); }
+    #loader p  { font-size: 12px; color: var(--muted); }
 
-        /* Modernize Controls */
-        .leaflet-control-layers, .leaflet-bar {
-            border: none !important;
-            border-radius: 6px !important;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1) !important;
-            overflow: hidden;
-        }
+    /* ── SHELL ── */
+    .shell { display: flex; height: 100vh; width: 100vw; position: relative; }
 
-        /* Custom UI Elements */
-        .map-title {
-            position: absolute;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 1000;
-            background: rgba(255, 255, 255, 0.95);
-            padding: 10px 20px;
-            border-radius: 20px;
-            box-shadow: 0 2px 15px rgba(0,0,0,0.1);
-            font-weight: 700;
-            font-size: 16px;
-            color: #1a1a1a;
-            pointer-events: none;
-        }
+    /* ── SIDEBAR ── */
+    .sidebar {
+        width: var(--sw); flex-shrink: 0;
+        display: flex; flex-direction: column;
+        background: var(--surface);
+        box-shadow: 2px 0 20px var(--shadow);
+        z-index: 200;
+        transition: transform .3s ease;
+    }
 
-        .legend {
-            background: rgba(255, 255, 255, 0.95);
-            padding: 14px;
-            border-radius: 8px;
-            box-shadow: 0 2px 15px rgba(0,0,0,0.1);
-            font-size: 13px;
-            line-height: 1.5;
-            min-width: 150px;
+    /* mobile: sidebar slides in/out */
+    @media (max-width: 768px) {
+        .sidebar {
+            position: absolute; top: 0; left: 0; height: 100%;
+            transform: translateX(-100%);
+            width: min(var(--sw), 90vw);
         }
+        .sidebar.open { transform: translateX(0); }
+        .map-wrap { width: 100vw; }
+    }
 
-        .legend h4 {
-            margin: 0 0 10px 0;
-            font-size: 14px;
-            font-weight: 700;
-            color: #1a1a1a;
-            text-transform: uppercase;
-        }
+    /* ── SIDEBAR HEADER ── */
+    .s-hdr {
+        flex-shrink: 0;
+        background: var(--hdr); color: var(--hdr-txt);
+        padding: 13px 14px 11px;
+    }
+    .s-hdr-top { display: flex; align-items: flex-start; justify-content: space-between; }
+    .s-title   { font-size: 14px; font-weight: 700; line-height: 1.3; }
+    .s-sub     { font-size: 11px; opacity: .65; margin-top: 2px; }
+    .hdr-btns  { display: flex; gap: 6px; }
+    .icon-btn  {
+        background: rgba(255,255,255,0.12); border: none;
+        color: var(--hdr-txt); font-size: 14px; cursor: pointer;
+        border-radius: 5px; padding: 4px 7px;
+        transition: background .2s;
+    }
+    .icon-btn:hover { background: rgba(255,255,255,0.22); }
+    .chip {
+        display: inline-block; margin-top: 7px;
+        background: rgba(255,255,255,0.18); border-radius: 20px;
+        padding: 2px 10px; font-size: 10px; font-weight: 700;
+        color: var(--hdr-txt);
+    }
 
-        .legend-item {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 8px;
-            color: #4a4a4a;
-        }
+    /* ── SIDEBAR BODY (scrollable) ── */
+    .s-body {
+        flex: 1; min-height: 0;
+        overflow-y: auto; overflow-x: hidden;
+    }
+    .s-body::-webkit-scrollbar { width: 4px; }
+    .s-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 
-        .legend-item:last-child {
-            margin-bottom: 0;
-        }
+    .sec { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    .slbl {
+        display: block; font-size: 10px; font-weight: 700;
+        color: var(--muted); text-transform: uppercase;
+        letter-spacing: .5px; margin-bottom: 7px;
+    }
 
-        .legend-color {
-            width: 16px;
-            height: 16px;
-            flex-shrink: 0;
-            border-radius: 3px;
-        }
+    /* Search */
+    #search-wrap .leaflet-control-search {
+        position: relative; float: none; width: 100%; margin: 0;
+        border: 1px solid var(--border) !important; border-radius: 6px !important;
+        box-shadow: none !important; background: var(--surface2);
+        display: flex; align-items: center; overflow: hidden;
+    }
+    #search-wrap .search-input {
+        flex: 1; padding: 7px 10px; border: none; background: transparent;
+        font-family: 'Inter', sans-serif; font-size: 12px;
+        color: var(--text); outline: none;
+    }
+    #search-wrap .search-button {
+        width: 30px; height: 30px; flex-shrink: 0;
+        background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="%2394a3b8" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>') center/13px no-repeat;
+    }
 
-        .mouse-coords {
-            background: rgba(255, 255, 255, 0.95);
-            padding: 6px 10px;
-            border-radius: 6px;
-            font-size: 12px;
-            box-shadow: 0 2px 15px rgba(0,0,0,0.1);
-            color: #4a4a4a;
-            font-family: 'Inter', monospace;
-            font-weight: 600;
-        }
+    /* ── LAYER TOGGLE CHECKBOXES ── */
+    .layer-list { display: flex; flex-direction: column; gap: 7px; }
+    .layer-item {
+        display: flex; align-items: center; gap: 10px;
+        background: var(--surface2); border: 1px solid var(--border);
+        border-radius: 7px; padding: 8px 11px; cursor: pointer;
+        transition: border-color .15s;
+        user-select: none;
+    }
+    .layer-item:hover { border-color: var(--blue); }
+    .layer-item input[type="checkbox"] { display: none; }
+    .toggle-box {
+        width: 36px; height: 20px; border-radius: 10px;
+        background: var(--border); position: relative;
+        flex-shrink: 0; transition: background .2s;
+    }
+    .toggle-box::after {
+        content: ''; position: absolute;
+        width: 14px; height: 14px; border-radius: 50%;
+        background: #fff; top: 3px; left: 3px;
+        transition: transform .2s;
+        box-shadow: 0 1px 3px rgba(0,0,0,.2);
+    }
+    .layer-item.active-blue   .toggle-box { background: var(--blue); }
+    .layer-item.active-purple .toggle-box { background: var(--purple); }
+    .layer-item.active-blue   .toggle-box::after,
+    .layer-item.active-purple .toggle-box::after { transform: translateX(16px); }
 
-        /* Property Table Styling */
-        .prop-table {
-            border-collapse: collapse;
-            width: 100%;
-            margin-top: 8px;
-        }
-        .prop-table th, .prop-table td {
-            padding: 4px 6px;
-            border-bottom: 1px solid #eee;
-            text-align: left;
-            font-size: 12px;
-        }
-        .prop-table th {
-            background: #f8f9fa;
-            font-weight: 600;
-            color: #1a1a1a;
-            width: 40%;
-        }
-        .prop-table tr:last-child th, .prop-table tr:last-child td {
-            border-bottom: none;
-        }
-        
-        .zoom-hint {
-            position: absolute;
-            bottom: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 1000;
-            background: rgba(41, 128, 185, 0.95);
-            color: white;
-            padding: 6px 14px;
-            border-radius: 15px;
-            font-size: 12px;
-            font-weight: 600;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            pointer-events: none;
-        }
+    .layer-dot {
+        width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+        border: 2px solid rgba(255,255,255,.5);
+        box-shadow: 0 1px 3px rgba(0,0,0,.15);
+    }
+    .layer-info { flex: 1; }
+    .layer-name  { font-size: 12px; font-weight: 600; color: var(--text); }
+    .layer-count { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+    /* Visualisation select */
+    select {
+        width: 100%; padding: 7px 9px; border-radius: 6px;
+        border: 1px solid var(--border);
+        font-family: 'Inter', sans-serif; font-size: 12px;
+        background: var(--surface2); color: var(--text);
+        outline: none; cursor: pointer;
+    }
+    select:focus { border-color: var(--blue); }
+
+    /* Stats cards */
+    .stats { display: flex; gap: 6px; }
+    .stat {
+        flex: 1; background: var(--surface2); border: 1px solid var(--border);
+        border-radius: 7px; padding: 7px 6px; text-align: center;
+    }
+    .stat .n { font-size: 18px; font-weight: 700; line-height: 1; }
+    .stat .l { font-size: 9px; color: var(--muted); margin-top: 2px; text-transform: uppercase; }
+    .stat.blue   .n { color: var(--blue); }
+    .stat.purple .n { color: var(--purple); }
+    .stat.total  { border-color: var(--blue); }
+
+    /* Donut — compact horizontal */
+    .donut-row {
+        display: flex; align-items: center; gap: 12px;
+        background: var(--surface2); border: 1px solid var(--border);
+        border-radius: 7px; padding: 10px 12px;
+    }
+    .dc { position: relative; width: 70px; height: 70px; flex-shrink: 0; }
+    .dc canvas { width: 70px !important; height: 70px !important; }
+    .dc-mid {
+        position: absolute; inset: 0; pointer-events: none;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+    }
+    .dc-mid .dn { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1; }
+    .dc-mid .ds { font-size: 9px; color: var(--muted); }
+    .dc-leg { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
+    .dc-row { display: flex; align-items: center; gap: 6px; }
+    .dc-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .dc-lbl { color: var(--muted); flex: 1; }
+    .dc-val { font-weight: 700; color: var(--text); }
+
+    /* Welcome */
+    .welcome { padding: 18px 14px; text-align: center; color: var(--muted); }
+    .welcome svg { width: 32px; height: 32px; opacity: .35; margin-bottom: 8px; }
+    .welcome p { font-size: 12px; line-height: 1.6; }
+
+    /* ── POPUP PANEL ── */
+    .popup-panel {
+        border-top: 3px solid var(--blue);
+        background: var(--surface);
+        animation: slideUp .2s ease;
+    }
+    @keyframes slideUp {
+        from { opacity: 0; transform: translateY(5px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+    .pp-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 9px 14px; background: var(--surface2);
+        border-bottom: 1px solid var(--border);
+    }
+    .pp-badge {
+        font-size: 10px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: .4px; padding: 2px 9px; border-radius: 20px; color: #fff;
+    }
+    .pp-badge.university { background: var(--blue); }
+    .pp-badge.college    { background: var(--purple); }
+    .pp-close {
+        cursor: pointer; font-size: 14px; color: var(--muted);
+        padding: 2px 5px; border-radius: 3px; transition: color .15s; line-height: 1;
+    }
+    .pp-close:hover { color: #ef4444; background: #fff1f2; }
+    .pp-name {
+        padding: 9px 14px 8px; font-size: 13px; font-weight: 700;
+        line-height: 1.35; color: var(--text);
+        border-bottom: 1px solid var(--border);
+    }
+    .pp-actions {
+        display: flex; gap: 6px; padding: 8px 14px;
+        border-bottom: 1px solid var(--border);
+    }
+    .pa {
+        flex: 1; padding: 5px 4px; border-radius: 5px;
+        border: 1px solid var(--border); background: var(--surface2);
+        color: var(--muted); font-size: 11px; font-weight: 600;
+        cursor: pointer; text-align: center; text-decoration: none;
+        display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+        transition: all .15s;
+    }
+    .pa:hover { background: var(--border); color: var(--text); }
+    .pa.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .pa.primary:hover { filter: brightness(1.1); }
+    .pp-attrs { padding: 9px 14px 4px; }
+    .attr-title {
+        font-size: 10px; font-weight: 700; color: var(--blue);
+        text-transform: uppercase; letter-spacing: .4px;
+        margin-bottom: 8px; padding-bottom: 5px;
+        border-bottom: 1px solid var(--border);
+    }
+    .ar { display: flex; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+    .ak { width: 85px; flex-shrink: 0; color: var(--muted); font-weight: 600; }
+    .av { color: var(--text); font-weight: 500; word-break: break-word; flex: 1; }
+    .av.na { color: var(--muted); font-style: italic; font-weight: 400; }
+    .pp-foot {
+        padding: 6px 14px 10px; font-size: 10px; color: var(--muted);
+        text-align: center; border-top: 1px dashed var(--border); margin-top: 4px;
+    }
+
+    /* ── MAP ── */
+    .map-wrap { flex: 1; position: relative; min-width: 0; }
+    #map { height: 100%; width: 100%; }
+
+    /* Mobile toggle button (hamburger) */
+    #menuBtn {
+        display: none;
+        position: absolute; top: 12px; left: 12px; z-index: 500;
+        background: var(--surface); border: none; border-radius: 8px;
+        padding: 8px 11px; font-size: 18px; cursor: pointer; line-height: 1;
+        box-shadow: 0 2px 10px var(--shadow);
+    }
+    @media (max-width: 768px) { #menuBtn { display: block; } }
+
+    /* Sidebar overlay (mobile) */
+    #overlay {
+        display: none; position: absolute; inset: 0;
+        background: rgba(0,0,0,0.35); z-index: 150;
+    }
+    @media (max-width: 768px) { #overlay.show { display: block; } }
+
+    /* Leaflet overrides */
+    .leaflet-control-layers, .leaflet-bar {
+        border: none !important; border-radius: var(--radius) !important;
+        box-shadow: 0 4px 16px var(--shadow) !important;
+        background: var(--surface) !important; overflow: hidden;
+    }
+    .leaflet-bar a {
+        background: var(--surface) !important; color: var(--text) !important;
+        border-bottom: 1px solid var(--border) !important;
+    }
+    .leaflet-bar a:hover { background: var(--surface2) !important; }
+    .leaflet-popup { display: none !important; }
+    .leaflet-control-layers-base label,
+    .leaflet-control-layers-overlays label { font-size: 12px; color: var(--text); }
+
+    /* Legend */
+    .map-legend {
+        background: var(--leg-bg); padding: 10px 13px;
+        border-radius: var(--radius); box-shadow: 0 4px 16px var(--shadow);
+        font-size: 12px; color: var(--text);
+    }
+    .map-legend h4 {
+        font-size: 10px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: .4px; margin-bottom: 8px; color: var(--muted);
+    }
+    .leg-row { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+    .leg-dot {
+        width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+        border: 2px solid rgba(255,255,255,.5); box-shadow: 0 1px 3px rgba(0,0,0,.15);
+    }
+
+    /* Coordinates */
+    .coords-box {
+        background: var(--leg-bg); padding: 4px 9px; border-radius: 6px;
+        font-size: 10px; font-weight: 600; color: var(--muted);
+        box-shadow: 0 4px 16px var(--shadow); font-family: monospace;
+    }
+
+    /* Cluster colours */
+    .marker-cluster-small     { background-color: rgba(59,130,246,.35); }
+    .marker-cluster-small div { background-color: rgba(37,99,235,.88); color:#fff; font-weight:700; font-family:'Inter'; font-size:11px; }
+    .marker-cluster-medium     { background-color: rgba(124,58,237,.35); }
+    .marker-cluster-medium div { background-color: rgba(109,40,217,.88); color:#fff; font-weight:700; font-family:'Inter'; font-size:11px; }
+    .marker-cluster-large     { background-color: rgba(239,68,68,.35); }
+    .marker-cluster-large div { background-color: rgba(185,28,28,.88); color:#fff; font-weight:700; font-family:'Inter'; font-size:11px; }
     </style>
 </head>
 <body>
 
-<div class="map-title">Calgary WebGIS Explorer</div>
-<div class="zoom-hint">Klik area data untuk Detail & Zoom In | Klik kanan peta untuk Zoom Out</div>
-<div id="map"></div>
+<!-- LOADER -->
+<div id="loader">
+    <div class="spin"></div>
+    <h2>Memuat data peta…</h2>
+    <p>Hamburg University Distribution</p>
+</div>
 
+<div class="shell">
+
+    <!-- Mobile overlay -->
+    <div id="overlay" onclick="closeSidebar()"></div>
+
+    <!-- ══════════ SIDEBAR ══════════ -->
+    <aside class="sidebar" id="sidebar">
+
+        <!-- Fixed header -->
+        <div class="s-hdr">
+            <div class="s-hdr-top">
+                <div>
+                    <div class="s-title">Hamburg Universities</div>
+                    <div class="s-sub">Persebaran Perguruan Tinggi</div>
+                </div>
+                <div class="hdr-btns">
+                    <button class="icon-btn" id="themeBtn" title="Toggle dark mode">🌙</button>
+                    <button class="icon-btn" onclick="closeSidebar()" title="Tutup" style="display:none" id="closeBtn">✕</button>
+                </div>
+            </div>
+            <div class="chip" id="totalChip">– fasilitas</div>
+        </div>
+
+        <!-- Scrollable body -->
+        <div class="s-body">
+
+            <!-- 1. Search -->
+            <div class="sec">
+                <span class="slbl">🔍 Cari Fasilitas</span>
+                <div id="search-wrap"></div>
+            </div>
+
+            <!-- 2. Layer Toggle -->
+            <div class="sec">
+                <span class="slbl">🗂 Layer Toggle</span>
+                <div class="layer-list">
+                    <!-- University -->
+                    <label class="layer-item active-blue" id="li-univ" for="cb-univ">
+                        <input type="checkbox" id="cb-univ" checked>
+                        <span class="toggle-box"></span>
+                        <span class="layer-dot" style="background:var(--blue)"></span>
+                        <div class="layer-info">
+                            <div class="layer-name">University</div>
+                            <div class="layer-count" id="cnt-univ">– lokasi</div>
+                        </div>
+                    </label>
+                    <!-- College -->
+                    <label class="layer-item active-purple" id="li-coll" for="cb-coll">
+                        <input type="checkbox" id="cb-coll" checked>
+                        <span class="toggle-box"></span>
+                        <span class="layer-dot" style="background:var(--purple)"></span>
+                        <div class="layer-info">
+                            <div class="layer-name">College / Hochschule</div>
+                            <div class="layer-count" id="cnt-coll">– lokasi</div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 3. Visualisation -->
+            <div class="sec">
+                <span class="slbl">🗺 Mode Visualisasi</span>
+                <select id="visMode">
+                    <option value="cluster">📍 Cluster</option>
+                    <option value="point">⚪ Raw Points</option>
+                    <option value="heat">🔥 Heatmap</option>
+                </select>
+            </div>
+
+            <!-- 4. Stats -->
+            <div class="sec">
+                <span class="slbl">📊 Statistik</span>
+                <div class="stats">
+                    <div class="stat blue">
+                        <div class="n" id="statU">–</div>
+                        <div class="l">University</div>
+                    </div>
+                    <div class="stat purple">
+                        <div class="n" id="statC">–</div>
+                        <div class="l">College</div>
+                    </div>
+                    <div class="stat total">
+                        <div class="n" id="statT">–</div>
+                        <div class="l">Total</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. Donut chart -->
+            <div class="sec">
+                <span class="slbl">📈 Komposisi</span>
+                <div class="donut-row">
+                    <div class="dc">
+                        <canvas id="donut"></canvas>
+                        <div class="dc-mid">
+                            <span class="dn" id="donutN">–</span>
+                            <span class="ds">total</span>
+                        </div>
+                    </div>
+                    <div class="dc-leg">
+                        <div class="dc-row">
+                            <span class="dc-dot" style="background:var(--blue)"></span>
+                            <span class="dc-lbl">University</span>
+                            <span class="dc-val" id="dlU">–</span>
+                        </div>
+                        <div class="dc-row">
+                            <span class="dc-dot" style="background:var(--purple)"></span>
+                            <span class="dc-lbl">College</span>
+                            <span class="dc-val" id="dlC">–</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6. Welcome / Popup -->
+            <div id="welcomeMsg" class="welcome">
+                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4"
+                        d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083
+                           12.083 0 01.665 6.479A11.952 11.952 0 0112
+                           20.055a11.952 11.952 0 01-6.824-2.998 12.078
+                           12.078 0 01.665-6.479L12 14z"/>
+                </svg>
+                <p>Klik titik pada peta untuk melihat atribut lengkap fasilitas pendidikan tinggi di Hamburg.</p>
+            </div>
+
+            <div id="popupPanel" class="popup-panel" style="display:none;"></div>
+
+        </div><!-- s-body -->
+    </aside><!-- sidebar -->
+
+    <!-- ══════════ MAP ══════════ -->
+    <div class="map-wrap">
+        <!-- Mobile menu button -->
+        <button id="menuBtn" onclick="openSidebar()" title="Buka panel">☰</button>
+        <div id="map"></div>
+    </div>
+
+</div><!-- shell -->
+
+<!-- Scripts -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-search@3.0.2/dist/leaflet-search.min.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://api.mapbox.com/mapbox.js/plugins/leaflet-fullscreen/v1.0.1/Leaflet.fullscreen.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <script>
-    // Inisialisasi Canvas Renderer yang SANGAT dioptimalkan
-    // Padding 0.5 membuat render jauh lebih stabil saat peta digeser
-    var canvasRenderer = L.canvas({ padding: 0.5 }); 
+'use strict';
 
-    var map = L.map('map', {
-        renderer: canvasRenderer,
+/* ═══════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════ */
+const UCOL = '#3b82f6';   // university
+const CCOL = '#7c3aed';   // college
+
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+let map, searchCtrl, chart;
+let allData = null, boundaryLayer = null, initialBounds = null, selectedLayer = null;
+let activeVis = 'cluster';
+
+// Separate layer groups per type
+const layers = {
+    university: {
+        raw:     L.layerGroup(),
+        cluster: L.markerClusterGroup({ disableClusteringAtZoom:15, maxClusterRadius:60 }),
+        heat:    null,
+        heatPts: [],
+        visible: true,
+        count:   0
+    },
+    college: {
+        raw:     L.layerGroup(),
+        cluster: L.markerClusterGroup({ disableClusteringAtZoom:15, maxClusterRadius:60 }),
+        heat:    null,
+        heatPts: [],
+        visible: true,
+        count:   0
+    }
+};
+
+/* ═══════════════════════════════════════════
+   HELPERS
+═══════════════════════════════════════════ */
+const col = a => a === 'university' ? UCOL : CCOL;
+
+function centroid(geometry) {
+    const flat = c => (typeof c[0] === 'number') ? [c] : c.flatMap(flat);
+    const pts  = flat(geometry.coordinates);
+    return [
+        pts.reduce((s,c) => s + c[1], 0) / pts.length,
+        pts.reduce((s,c) => s + c[0], 0) / pts.length
+    ];
+}
+
+function getLatlng(f) {
+    const g = f.geometry;
+    if (g.type === 'Point') return L.latLng(g.coordinates[1], g.coordinates[0]);
+    const [lat, lng] = centroid(g);
+    return L.latLng(lat, lng);
+}
+
+function iscedLabel(v) {
+    const m = {
+        '5':'Short-cycle tertiary',
+        '6':'Bachelor / equivalent',
+        '7':'Master / equivalent',
+        '8':'Doctoral / equivalent'
+    };
+    const s = (v !== null && v !== undefined) ? String(v).trim() : '';
+    return s ? (m[s] || s) : null;
+}
+
+/* ═══════════════════════════════════════════
+   MOBILE SIDEBAR
+═══════════════════════════════════════════ */
+function openSidebar() {
+    document.getElementById('sidebar').classList.add('open');
+    document.getElementById('overlay').classList.add('show');
+    document.getElementById('closeBtn').style.display = 'block';
+}
+function closeSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('overlay').classList.remove('show');
+}
+
+/* ═══════════════════════════════════════════
+   THEME
+═══════════════════════════════════════════ */
+function initTheme() {
+    const btn = document.getElementById('themeBtn');
+    btn.addEventListener('click', () => {
+        const dark = document.body.getAttribute('data-theme') === 'dark';
+        if (dark) {
+            document.body.removeAttribute('data-theme');
+            btn.textContent = '🌙';
+            if (map) { map.removeLayer(darkTile); lightTile.addTo(map); }
+        } else {
+            document.body.setAttribute('data-theme', 'dark');
+            btn.textContent = '☀️';
+            if (map) { map.removeLayer(lightTile); darkTile.addTo(map); }
+        }
+    });
+}
+
+/* ═══════════════════════════════════════════
+   BASEMAPS
+═══════════════════════════════════════════ */
+const lightTile = L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    { attribution:'&copy; CARTO', subdomains:'abcd', maxZoom:20 });
+const darkTile = L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    { attribution:'&copy; CARTO', subdomains:'abcd', maxZoom:20 });
+const satTile = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { attribution:'Tiles &copy; Esri' });
+const osmTile = L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { attribution:'&copy; OpenStreetMap contributors', maxZoom:19 });
+
+/* ═══════════════════════════════════════════
+   MAP INIT
+═══════════════════════════════════════════ */
+function initMap() {
+    map = L.map('map', {
+        renderer: L.canvas({ padding: .5 }),
         zoomControl: true,
-        scrollWheelZoom: true,
-        dragging: true,
-        doubleClickZoom: true,
-        boxZoom: true,
-        keyboard: true
-    }).setView([51.0447, -114.0719], 10);
+        fullscreenControl: true,
+        layers: [lightTile]
+    }).setView([53.5503, 10.0006], 11);
 
     map.zoomControl.setPosition('topleft');
 
-    var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap'
+    boundaryLayer = L.geoJSON(null, {
+        style: {
+            color:'#ef4444', weight:2, opacity:.65,
+            fillOpacity:0, dashArray:'6 4', interactive:false
+        }
     }).addTo(map);
 
-    var satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri' });
-    var carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; CARTO', subdomains: 'abcd', maxZoom: 20 });
-
-    // Menyederhanakan style agar render canvas lebih cepat (opacity dikurangi)
-    var calgaryStyle = {
-        color: "#2980b9",
-        weight: 1, 
-        opacity: 0.6, 
-        fillColor: "#3498db",
-        fillOpacity: 0.15
-    };
-
-    var boundaryStyle = {
-        color: "#e74c3c",
-        weight: 3,
-        opacity: 1,
-        fillOpacity: 0,
-        dashArray: "5, 5",
-        interactive: false
-    };
-
-    function generatePopupContent(properties, title) {
-        var content = '<div style="max-height:200px; overflow-y:auto;">';
-        content += '<b style="font-size:14px; color:#2c3e50;">' + title + '</b>';
-        content += '<table class="prop-table">';
-
-        let count = 0;
-        for (var key in properties) {
-            if (count >= 15) break; 
-            if (properties[key] !== null && properties[key] !== '') {
-                content += '<tr><th>' + key + '</th><td>' + properties[key] + '</td></tr>';
-                count++;
-            }
-        }
-
-        content += '</table></div>';
-        return content;
-    }
-
-    /* ===============================
-       OPTIMASI EKSTRIM MEMORI
-    =============================== */
-    var calgaryLayer = L.geoJSON(null, {
-        style: calgaryStyle,
-        // Ditingkatkan menjadi 5: Semakin besar nilainya, poligon akan semakin disederhanakan saat di-zoom out, membuat frame rate peta sangat mulus
-        smoothFactor: 5 
-        // SANGAT PENTING: Fungsi onEachFeature (yang melooping ribuan data di background) TELAH DIHAPUS TOTAL untuk menghemat RAM komputer.
-    });
-
-    // CUKUP 1 EVENT LISTENER (Delegasi) untuk seluruh fitur, bukan meng-attach puluhan ribu fungsi click.
-    calgaryLayer.on('click', function(e) {
-        var layer = e.layer;
-        var feature = layer.feature;
-        if (!feature) return;
-
-        // Konten popup HANYA akan diproduksi SAAT FITUR DIKLIK. Menghindari produksi puluhan ribu teks HTML secara background.
-        var popupContent = generatePopupContent(feature.properties, "Detail Fitur");
-
-        L.popup()
-            .setLatLng(e.latlng)
-            .setContent(popupContent)
-            .openOn(map);
-
-        if (layer.getBounds) {
-            map.fitBounds(layer.getBounds(), {
-                padding: [50, 50],
-                maxZoom: 15
-            });
-        }
-    });
-
-    var boundaryLayer = L.geoJSON(null, {
-        style: boundaryStyle,
-        interactive: false
-    });
-
-    var initialBounds = null;
-
-    Promise.all([
-        fetch('data/calgary.geojson').then(res => res.json()).catch(() => null),
-        fetch('data/clipping_boundary.geojson').then(res => res.json()).catch(() => null)
-    ])
-    .then(([calgaryData, boundaryData]) => {
-        if (calgaryData) {
-            calgaryLayer.addData(calgaryData).addTo(map);
-        }
-        if (boundaryData) {
-            boundaryLayer.addData(boundaryData).addTo(map);
-            initialBounds = boundaryLayer.getBounds();
-            map.fitBounds(initialBounds, { padding: [20, 20] });
-        } else if (calgaryData) {
-            initialBounds = calgaryLayer.getBounds();
-            map.fitBounds(initialBounds, { padding: [20, 20] });
-        }
-    })
-    .catch(err => console.error("GeoJSON Load Error:", err));
-
-    map.on('contextmenu', function(e) {
-        if (initialBounds) {
-            map.fitBounds(initialBounds, { padding: [20, 20] });
-            map.closePopup();
-        }
-    });
-
     L.control.layers(
-        {"OpenStreetMap": osm, "Satellite (Esri)": satellite, "Carto Light": carto},
-        {"Data Calgary": calgaryLayer, "Batas Wilayah": boundaryLayer},
-        { position: 'topright', collapsed: false }
+        { 'Carto Light':lightTile, 'Carto Dark':darkTile,
+          'Satellite':satTile, 'OpenStreetMap':osmTile },
+        { 'City Boundary':boundaryLayer },
+        { position:'topright', collapsed:true }
     ).addTo(map);
 
-    L.control.scale({position: 'bottomleft', metric: true, imperial: false}).addTo(map);
+    L.control.scale({ position:'bottomleft', metric:true, imperial:false }).addTo(map);
 
-    var legend = L.control({ position: 'bottomright' });
-    legend.onAdd = function() {
-        var div = L.DomUtil.create('div', 'legend');
-        div.innerHTML = '<h4>Legenda</h4>' +
-            '<div class="legend-item"><span class="legend-color" style="background: rgba(52, 152, 219, 0.4); border: 2px solid #2980b9;"></span><span>Data Calgary</span></div>' +
-            '<div class="legend-item"><span class="legend-color" style="background: transparent; border: 3px dashed #e74c3c;"></span><span>Batas Wilayah</span></div>';
-        return div;
+    // Right-click → reset view
+    map.on('contextmenu', () => {
+        if (initialBounds) { map.fitBounds(initialBounds, {padding:[20,20]}); closePopup(); }
+    });
+
+    // Coordinates display
+    const cc = L.control({ position:'bottomright' });
+    cc.onAdd = () => {
+        const d = L.DomUtil.create('div','coords-box');
+        d.id = 'coords'; d.textContent = '–'; return d;
     };
-    legend.addTo(map);
+    cc.addTo(map);
+    map.on('mousemove', e =>
+        document.getElementById('coords').textContent =
+            e.latlng.lat.toFixed(5) + ',  ' + e.latlng.lng.toFixed(5));
 
-    /* ===============================
-       10. MOUSE COORDINATES
-    =============================== */
-    var coordsControl = L.control({ position: 'bottomright' });
-    coordsControl.onAdd = function() {
-        var div = L.DomUtil.create('div', 'mouse-coords');
-        div.id = 'coords';
-        div.innerHTML = 'Lat: 0.00000, Lng: 0.00000';
-        return div;
+    // Legend
+    const leg = L.control({ position:'bottomright' });
+    leg.onAdd = () => {
+        const d = L.DomUtil.create('div','map-legend');
+        d.innerHTML = `
+            <h4>Jenis Fasilitas</h4>
+            <div class="leg-row">
+                <span class="leg-dot" style="background:${UCOL}"></span>
+                <span>University</span>
+            </div>
+            <div class="leg-row">
+                <span class="leg-dot" style="background:${CCOL}"></span>
+                <span>College / Hochschule</span>
+            </div>`;
+        return d;
     };
-    coordsControl.addTo(map);
+    leg.addTo(map);
+}
 
-    map.on('mousemove', function(e) {
-        var coordsDiv = document.getElementById('coords');
-        if (coordsDiv) {
-            coordsDiv.innerHTML = 'Lat: ' + e.latlng.lat.toFixed(5) + ', Lng: ' + e.latlng.lng.toFixed(5);
+/* ═══════════════════════════════════════════
+   CHART
+═══════════════════════════════════════════ */
+function initChart() {
+    chart = new Chart(
+        document.getElementById('donut').getContext('2d'), {
+        type: 'doughnut',
+        data: {
+            labels: ['University','College'],
+            datasets: [{
+                data: [0,0],
+                backgroundColor: [UCOL, CCOL],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: false,
+            plugins: {
+                legend: { display:false },
+                tooltip: { callbacks: { label: c => ` ${c.label}: ${c.parsed}` } }
+            },
+            cutout: '65%'
         }
     });
-</script>
+}
 
+/* ═══════════════════════════════════════════
+   LOAD DATA
+═══════════════════════════════════════════ */
+function loadData() {
+    Promise.all([
+        fetch('data/hamburg.geojson').then(r => r.json()).catch(() => null),
+        fetch('data/clipping_boundary.geojson').then(r => r.json()).catch(() => null)
+    ]).then(([hData, bData]) => {
+        if (bData) {
+            const feat = (bData.type==='Polygon' || bData.type==='MultiPolygon')
+                ? { type:'Feature', geometry:bData, properties:{} } : bData;
+            boundaryLayer.addData(feat);
+            try {
+                initialBounds = boundaryLayer.getBounds();
+                map.fitBounds(initialBounds, {padding:[20,20]});
+            } catch(e) {}
+        }
+        if (hData) {
+            allData = hData;
+            buildLayers();
+            if (!initialBounds) {
+                const all = [
+                    ...layers.university.raw.getLayers(),
+                    ...layers.college.raw.getLayers()
+                ];
+                if (all.length) {
+                    initialBounds = L.featureGroup(all).getBounds();
+                    map.fitBounds(initialBounds, {padding:[20,20]});
+                }
+            }
+        }
+        document.getElementById('loader').style.opacity = '0';
+        setTimeout(() => document.getElementById('loader').style.display = 'none', 400);
+
+    }).catch(() => {
+        document.getElementById('loader').innerHTML =
+            '<h2 style="color:#ef4444">Gagal memuat data.</h2>' +
+            '<p>Pastikan file ada di folder <code>data/</code></p>';
+    });
+}
+
+/* ═══════════════════════════════════════════
+   BUILD LAYERS (called once after data loads)
+═══════════════════════════════════════════ */
+function buildLayers() {
+    // Reset
+    ['university','college'].forEach(type => {
+        layers[type].raw.clearLayers();
+        layers[type].cluster.clearLayers();
+        layers[type].heatPts = [];
+        layers[type].count   = 0;
+    });
+
+    const searchMarkers = []; // for search control
+
+    allData.features.forEach(feature => {
+        const a      = (feature.properties.amenity || '').toLowerCase();
+        const type   = (a === 'university') ? 'university' : 'college';
+        const latlng = getLatlng(feature);
+
+        feature.properties._search = feature.properties.name || 'Tanpa Nama';
+        layers[type].heatPts.push([latlng.lat, latlng.lng, 1]);
+        layers[type].count++;
+
+        const mk = L.circleMarker(latlng, {
+            radius:8, fillColor:col(type), color:'#fff',
+            weight:2, opacity:1, fillOpacity:.9
+        });
+        mk.feature = feature;
+
+        mk.on('click', () => {
+            // Reset previous selection
+            if (selectedLayer?.setStyle) {
+                const pa = (selectedLayer.feature.properties.amenity||'').toLowerCase();
+                selectedLayer.setStyle({ weight:2, color:'#fff', fillColor:col(pa), fillOpacity:.9 });
+            }
+            selectedLayer = mk;
+            mk.setStyle({ weight:3.5, color:'#0f172a', fillOpacity:1 });
+            if (mk.bringToFront) mk.bringToFront();
+            showPopup(feature, latlng);
+
+            // Auto-open sidebar on mobile when a marker is clicked
+            if (window.innerWidth <= 768) openSidebar();
+        });
+
+        layers[type].raw.addLayer(mk);
+        layers[type].cluster.addLayer(mk);
+        searchMarkers.push(mk);
+    });
+
+    // Build heat layers
+    layers.university.heat = L.heatLayer(layers.university.heatPts, {radius:30,blur:20,maxZoom:14});
+    layers.college.heat    = L.heatLayer(layers.college.heatPts,    {radius:30,blur:20,maxZoom:14});
+
+    // Update stats & UI
+    updateStats();
+
+    // Apply initial visibility to map
+    applyVis();
+
+    // Build search control (searches across all visible markers)
+    buildSearch(searchMarkers);
+}
+
+/* ═══════════════════════════════════════════
+   APPLY VISUALISATION MODE
+═══════════════════════════════════════════ */
+function applyVis() {
+    ['university','college'].forEach(type => {
+        const ly = layers[type];
+
+        // Remove all variants first
+        if (map.hasLayer(ly.raw))     map.removeLayer(ly.raw);
+        if (map.hasLayer(ly.cluster)) map.removeLayer(ly.cluster);
+        if (ly.heat && map.hasLayer(ly.heat)) map.removeLayer(ly.heat);
+
+        if (!ly.visible) return; // layer toggled off — don't add anything
+
+        if      (activeVis === 'point')   ly.raw.addTo(map);
+        else if (activeVis === 'cluster') ly.cluster.addTo(map);
+        else if (activeVis === 'heat' && ly.heat) ly.heat.addTo(map);
+    });
+}
+
+/* ═══════════════════════════════════════════
+   LAYER TOGGLE (checkbox)
+═══════════════════════════════════════════ */
+function setupLayerToggles() {
+    document.getElementById('cb-univ').addEventListener('change', function() {
+        layers.university.visible = this.checked;
+        document.getElementById('li-univ').classList.toggle('active-blue', this.checked);
+        applyVis();
+        if (!this.checked && selectedLayer) {
+            const a = (selectedLayer.feature.properties.amenity||'').toLowerCase();
+            if (a === 'university') closePopup();
+        }
+    });
+
+    document.getElementById('cb-coll').addEventListener('change', function() {
+        layers.college.visible = this.checked;
+        document.getElementById('li-coll').classList.toggle('active-purple', this.checked);
+        applyVis();
+        if (!this.checked && selectedLayer) {
+            const a = (selectedLayer.feature.properties.amenity||'').toLowerCase();
+            if (a === 'college') closePopup();
+        }
+    });
+}
+
+/* ═══════════════════════════════════════════
+   UPDATE STATS
+═══════════════════════════════════════════ */
+function updateStats() {
+    const cU = layers.university.count;
+    const cC = layers.college.count;
+    const tot = cU + cC;
+
+    document.getElementById('statU').textContent     = cU;
+    document.getElementById('statC').textContent     = cC;
+    document.getElementById('statT').textContent     = tot;
+    document.getElementById('totalChip').textContent = tot + ' fasilitas';
+    document.getElementById('donutN').textContent    = tot;
+    document.getElementById('dlU').textContent       = cU;
+    document.getElementById('dlC').textContent       = cC;
+    document.getElementById('cnt-univ').textContent  = cU + ' lokasi';
+    document.getElementById('cnt-coll').textContent  = cC + ' lokasi';
+
+    if (chart) {
+        chart.data.datasets[0].data = [cU, cC];
+        chart.update();
+    }
+}
+
+/* ═══════════════════════════════════════════
+   SEARCH CONTROL
+═══════════════════════════════════════════ */
+function buildSearch(markers) {
+    if (searchCtrl) map.removeControl(searchCtrl);
+
+    // Create a temporary layer group from all markers for search
+    const searchGroup = L.layerGroup(markers);
+
+    searchCtrl = new L.Control.Search({
+        layer: searchGroup,
+        propertyName: '_search',
+        marker: false,
+        moveToLocation(ll, _, m) { m.flyTo(ll, 16); },
+        container: 'search-wrap',
+        textPlaceholder: 'Cari nama fasilitas…',
+        collapsed: false,
+        initial: false
+    });
+    searchCtrl.on('search:locationfound', e => {
+        e.layer.fire('click', { latlng: e.latlng });
+    });
+    map.addControl(searchCtrl);
+}
+
+/* ═══════════════════════════════════════════
+   POPUP
+═══════════════════════════════════════════ */
+function showPopup(feature, latlng) {
+    const p     = feature.properties;
+    const a     = (p.amenity || '').toLowerCase();
+    const badge = a === 'university' ? 'University' : 'College / Hochschule';
+    const cls   = a === 'university' ? 'university' : 'college';
+    const isced = iscedLabel(p.isced_level);
+    const cap   = (p.capacity !== null && p.capacity !== undefined &&
+                   String(p.capacity).trim() !== '') ? p.capacity : null;
+
+    const osmUrl   = p.osm_id
+        ? `https://www.openstreetmap.org/${p.osm_type==='nodes'?'node':'way'}/${p.osm_id}`
+        : null;
+    const routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}`;
+    const osmIdHtml = p.osm_id
+        ? `<a href="${osmUrl}" target="_blank" style="color:var(--blue)">${p.osm_id} ↗</a>`
+        : '<span class="na">–</span>';
+
+    const panel = document.getElementById('popupPanel');
+    panel.style.borderTopColor = col(a);
+    panel.innerHTML = `
+        <div class="pp-head">
+            <span class="pp-badge ${cls}">${badge}</span>
+            <span class="pp-close" onclick="closePopup()">&#x2715;</span>
+        </div>
+        <div class="pp-name">${p.name || '<i>Tanpa Nama</i>'}</div>
+        <div class="pp-actions">
+            <button class="pa" onclick="zoomSel()">🔍 Zoom</button>
+            <a class="pa primary" href="${routeUrl}" target="_blank">🧭 Rute ↗</a>
+            ${osmUrl ? `<a class="pa" href="${osmUrl}" target="_blank">🗺 OSM</a>` : ''}
+        </div>
+        <div class="pp-attrs">
+            <div class="attr-title">Atribut GeoJSON</div>
+            <div class="ar">
+                <span class="ak">Nama</span>
+                <span class="av">${p.name || '<i class="na">–</i>'}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">Kategori</span>
+                <span class="av">${badge}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">Amenity</span>
+                <span class="av">${p.amenity || '–'}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">Geom Type</span>
+                <span class="av">${feature.geometry.type}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">OSM ID</span>
+                <span class="av">${osmIdHtml}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">OSM Type</span>
+                <span class="av">${p.osm_type || '–'}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">ISCED Level</span>
+                <span class="av ${isced ? '' : 'na'}">${isced || 'Tidak tersedia'}</span>
+            </div>
+            <div class="ar">
+                <span class="ak">Kapasitas</span>
+                <span class="av ${cap ? '' : 'na'}">${cap || 'Tidak tersedia'}</span>
+            </div>
+        </div>
+        <div class="pp-foot">
+            📍 ${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}
+            &nbsp;·&nbsp; © OpenStreetMap contributors
+        </div>`;
+
+    document.getElementById('welcomeMsg').style.display = 'none';
+    panel.style.display = 'block';
+}
+
+window.closePopup = function() {
+    document.getElementById('popupPanel').style.display = 'none';
+    document.getElementById('welcomeMsg').style.display = 'block';
+    if (selectedLayer?.setStyle) {
+        const pa = (selectedLayer.feature.properties.amenity || '').toLowerCase();
+        selectedLayer.setStyle({ weight:2, color:'#fff', fillColor:col(pa), fillOpacity:.9 });
+    }
+    selectedLayer = null;
+};
+
+window.zoomSel = function() {
+    if (selectedLayer) map.flyTo(selectedLayer.getLatLng(), 17);
+};
+
+/* ═══════════════════════════════════════════
+   EVENTS
+═══════════════════════════════════════════ */
+document.getElementById('visMode').addEventListener('change', e => {
+    activeVis = e.target.value;
+    applyVis();
+});
+
+/* ═══════════════════════════════════════════
+   BOOT
+═══════════════════════════════════════════ */
+initTheme();
+initMap();
+initChart();
+setupLayerToggles();
+loadData();
+</script>
 </body>
 </html>
